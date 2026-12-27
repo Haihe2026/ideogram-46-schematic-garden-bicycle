@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Through the garden gate · Teruns</title>
+<style>
+*{box-sizing:border-box}body{max-width:1112px;margin:auto;padding:clamp(10px,3vw,32px);background:#fff6df;color:#203b37;font:16px/1.45 system-ui,sans-serif}h1{font:normal clamp(30px,5vw,56px)/1.06 Georgia,serif;letter-spacing:-.04em;margin:5px 0 14px}
+small,output{font:bold 12px monospace;letter-spacing:.05em;color:#8f391f}canvas{width:100%;display:block;border-radius:14px;touch-action:pan-y;cursor:ew-resize}.row,label{display:flex;align-items:center;gap:8px;margin:9px 0}.row{flex-wrap:wrap}button{background:#fffcf2;border:1px solid #beae8d;border-radius:10px;padding:9px 13px;min-height:42px;font:bold 14px system-ui;color:#223e37;cursor:pointer}button:hover{border-color:#296355}button[aria-pressed=true],#go{background:#164b43;color:#fff9dc;border-color:#164b43}#go{min-width:78px}#save{background:#fae5b4}input{min-width:0;flex:1;accent-color:#aa3d26}footer{border-top:1px solid #decba5;font-size:14px;margin-top:18px;padding-top:12px}a{color:#90432a}p{margin:12px 0}label{font-size:14px}output{min-width:48px;text-align:right}
+@media(max-width:500px){.row{gap:5px}button{padding:7px 9px;font-size:13px}#modes button{flex:1}}
+</style>
+<small>TERUNS &nbsp; / &nbsp; A FIELD GUIDE TO MASKS</small>
+<h1>Through the garden gate</h1>
+<canvas id="view" width="1280" height="720" aria-label="A red bicycle behind a green gate. A small black cat waits in the basket."></canvas>
+<div id="modes" class="row" role="group" aria-label="Rendering"><button>Scene</button><button>Visible</button><button>Whole</button><button>Hidden</button></div>
+<label><button id="go">Play</button><input id="time" type="range" min="0" max="131" value="0" aria-label="Frame"><output id="stamp"></output></label>
+<label>Gate<input id="gate" type="range" step="0.1" min="0" max="100" value="0" aria-label="Gate opening"><span id="pct">0%</span></label>
+<div class="row"><button id="reset">First frame</button><button id="reveal">Open gate</button><button id="save">Save PNG</button></div>
+<p id="explain" aria-live="polite"></p>
+<footer>Drag the picture to move the gate. Switch views to compare the bicycle at one instant. Play restores the animated path.<br>
+Original Canvas layers, no AI inference. <a href="prompts.md">Image experiment</a> · <a href="demo.mp4">Watch the film</a></footer>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), W=1280,H=720, screenCanvas=$('view'),{sin,cos,PI,sqrt,pow,abs,min,max}=Math
+let c=screenCanvas.getContext('2d'),seed=659
+const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+function grad(g,...colors){colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));return g}
+const lin=(x,y,a,b,...s)=>grad(c.createLinearGradient(x,y,a,b),...s),rad=(x,y,r,...s)=>grad(c.createRadialGradient(x,y,0,x,y,r),...s)
+function path(d,f,s,w=1){let p=typeof d==='string'?new Path2D(d):d;if(f){c.fillStyle=f;c.fill(p)}if(s){c.strokeStyle=s;c.lineWidth=w;c.stroke(p)}return p}
+function dot(x,y,a,b,f,s,w=1,r=0){let p=new Path2D();p.ellipse(x,y,a,b,r,0,PI*2);return path(p,f,s,w)}
+function rect(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
+function line(x,y,a,b,s,w=1){let p=new Path2D();p.moveTo(x,y);p.lineTo(a,b);path(p,null,s,w)}
+function at(x,y,angle,fn,scale=1,sy=scale){c.save();c.translate(x,y);c.rotate(angle);c.scale(scale,sy);fn();c.restore()}
+function plate(fn){let old=c,el=document.createElement('canvas');el.width=W;el.height=H;c=el.getContext('2d',{willReadFrequently:true});c.lineCap=c.lineJoin='round';fn();c=old;return el}
+function bush(x,y,r,colors){
+ for(let i=0;i<105;i++){let a=rand()*6.28,h=r*sqrt(rand());dot(x+h*cos(a),y+.81*h*sin(a),r*(.05+.15*rand()),r*.11,colors[Math.floor(rand()*colors.length)],null,1,a)}
+}
+function tower(x,y,k,high=false){
+ at(x,y,0,()=>{
+ let a=high?90:24+rand()*16,h=high?14:24+rand()*21,f=rand()>.5?'#ffd294':'#fbae72'
+ rect(-h,-a,h*2,a,f);rect(-h,-a,h*.74,a,'#ba7463')
+ path('M'+(-h-5)+' '+(-a)+'l'+(h*.5)+' -12h'+(h*1.2)+'l'+(h*.35)+' 12Z','#a94938')
+ if(high){
+ path('M-15 -94 L0 -155 L15 -94Z','#48505c');path('M0 -155 L15 -94 L3 -94Z','#996447');line(0,-165,0,-151,'#674e57',2);dot(0,-162,3,3,'#ffdf8a')
+ rect(-15,-72,30,3,'#fff2a9');dot(4,-58,7,7,'#fef2bb','#9c5742',1);line(4,-58,7,-60,'#5c3948');line(4,-58,3,-63,'#5c3948')
+ for(let i of [-8,4]){rect(i-3,-84,6,9,'#684450');dot(i,-84,3,4,'#684450')}
+ }else for(let i=-h+6;i<h-3;i+=11)rect(i,-a+9,4,9,'#664956')
+ },k)
+}
+function tree(x,y,h){
+ rect(x-3,y-h,6,h,'#634533')
+ for(let i=0;i<92;i++){let k=rand();dot(x+(rand()-.5)*h*.14*(1-k),y-h*(.16+k*.75),h*(.035+.07*(1-k)),h*.105,['#2f4546','#4d5b40','#364f42','#677135'][i%4])}
+}
+function flower(x,y,r,col,mid='#733924'){
+ at(x,y,rand()*3,()=>{for(let i=0;i<11;i++){let a=i*.571;dot(cos(a)*.57,sin(a)*.57,.48,.224,col,null,1,a)}
+ dot(0,0,.41,.41,mid);for(let i=0;i<6;i++)dot(.23*cos(i),.23*sin(i),.047,.047,'#ffdd77')},r)
+}
+function rose(x,y,r){
+ let i=rand()>.5?['#a9373c','#e74f44','#ff8462','#ffb282']:['#b23954','#eb5562','#ff9278','#ffd2a2']
+ for(let j=0;j<26;j++){let ang=j*2.4,sz=1-j/31;dot(x+cos(ang)*.6*r*sz,y+sin(ang)*.57*r*sz,r*.59*sz,r*.5*sz,i[(j%4)],null,1,ang)}
+}
+const hills=plate(()=>{
+ rect(0,0,W,H,lin(0,0,0,350,'#73bfc3','#f7daad','#ffb972','#ffd489'))
+ rect(0,0,W,380,rad(601,131,430,'#fffbd2','#ffdf993d','#ffda8300'))
+ dot(601,131,68,68,'#fffad0')
+ for(let i=0;i<100;i++){let a=rand()*W,b=rand()*180;dot(a,b,rand()*120+6,rand()*4,'#fff4cd38')}
+ for(let n=0;n<3;n++){
+ let v='M0 600';for(let x=0;x<=W;x+=8)v+=' L'+x+' '+(229+37*n+sin(x*.009+n*2)*34+sin(x*.022)*11+rand()*6)
+ path(v+'V600Z',['#b38783','#936d73','#666472'][n])}
+ for(let i=0;i<16;i++)tower(220+rand()*365,243+rand()*63,.67+rand()*.6)
+ tower(349,247,.87,true)
+ for(let i=0;i<21;i++)tower(224+rand()*400,283+rand()*35,.76+rand()*.53)
+ for(let j=0;j<4;j++){
+ let v='M0 550';for(let x=0;x<=1280;x+=8)v+=' L'+x+' '+(308+j*40+sin(x*.006+j*2)*25+rand()*4)
+ path(v+'V550Z',['#9e9844','#e8b950','#a0a744','#71752f'][j])
+ for(let i=0;i<420;i++){let x=rand()*1280,y=319+j*40+sin(x*.006+j*2)*25+rand()*20;dot(x,y,rand()*10+1,1.5,'#fae97b55')}
+ }
+ for(let [x,h] of [[122,207],[185,159],[244,132],[298,97],[511,93],[557,121],[1074,197],[1145,232],[1180,186]])tree(x,351,h)
+ for(let i=0;i<23;i++)bush(rand()*1280,420+66*rand(),35+53*rand(),['#648144','#7c903e','#425c3f','#4f7847'])
+ rect(0,486,W,H-486,lin(0,485,0,720,'#e89657','#ffd891','#c78d61','#925f56'))
+ for(let i=0;i<1720;i++)dot(rand()*1280,495+rand()*230,rand()*12+.5,rand()*2,i%3?'#ffe4a951':'#8c55452f')
+ for(let i=0;i<530;i++){
+ let x=rand()*1280,a=rand()*73+5,y=491-a+rand()*17;line(x,500,x-6,y,'#486639',1.6)
+ let u=['#765188','#9773a4','#514477','#ba8eb8','#d3a2c4'][i%5]
+ for(let j=0;j<10;j++)dot(x-7+rand()*6,y+j*2.8,2.4,3.9,u)}
+ for(let i=0;i<170;i++)flower(rand()*W,468+rand()*35,rand()*6+2,i%2?'#ffd24d':'#fff0c7')
+ for(let i=0;i<12;i++)dot(580,609,375+i*10,12+i*2,'#74444911',null,1,-.018)
+ for(let i=0;i<2;i++)dot(412+i*458,605,77,7,'#5c3435aa')
+})
+const border=plate(()=>{
+ for(let m of [0,1])at(m*1280,0,0,()=>{
+ for(let i=0;i<32;i++)bush(rand()*181,605+rand()*166,62,['#243f38','#3f5f39','#264937','#3f6843'])
+ for(let j=0;j<55;j++){
+ let x=rand()*185,y=520+rand()*190;line(x+22,728,x,y,'#568338',3);flower(x,y,rand()*15+6,['#ee5d3f','#ffbf24','#ffd649','#fff1ce'][j%4])}
+ for(let i=0;i<30;i++)bush(rand()*213,rand()*100-20,67,['#364939','#435d34','#1c463b','#6b7731'])
+ for(let i=0;i<140;i++){let x=rand()*280,y=rand()*(230-x*.55);dot(x,y,17,6,['#324c34','#35603e','#7f8e39','#9fa947'][i%4],null,1,rand()*6)}
+ for(let i=0;i<38;i++)rose(rand()*207,rand()*115,6+rand()*16)
+ },m?-1:1,1)
+ for(let j=0;j<44000;j++)rect(rand()*1280,rand()*720,rand()*2,.8,j%2?'#fff6c224':'#46244320')
+})
+const dark='#3b2634',ivory='#ffeba9',brass='#d58839'
+function tube(d,w=14){path(d,null,'#6e2530',w+3);path(d,null,'#c82a26',w);c.save();c.translate(-1,-w*.21);path(d,null,'#ff5932',w*.5);c.translate(0,-w*.14);path(d,null,'#ffae59',w*.125);c.restore()}
+function wheel(x){
+ at(x,472,0,()=>{
+ for(let i=0;i<32;i++){
+ let a=i*PI/16,b=a+(i%2?1:-1)*.92
+ line(cos(b)*10,sin(b)*10,cos(a)*118,sin(a)*118,'#4b3541',2.2)
+ line(cos(b)*10,sin(b)*10-1,cos(a)*118,sin(a)*118-1,'#fff5d7',1)
+ }
+ for(let [r,w,col] of [[127,15,dark],[128,7,'#473843'],[123,7,ivory],[118,4,'#926039'],[116,2,'#fff0d4']])dot(0,0,r,r,null,col,w)
+ for(let i=0;i<85;i++){let a=i*.07392;line(132*cos(a),132*sin(a),129*cos(a+.012),129*sin(a+.012),'#302731',1.4)}
+ dot(0,0,15,15,ivory,dark,3)
+ })
+}
+function bolt(x,y,r){dot(x,y,r,r,brass,dark,1.8);dot(x-1,y-1,r*.68,r*.68,ivory);line(x-r*.4,y+2,x+r*.4,y-2,dark,1.6)}
+const bike=plate(()=>{
+ wheel(412);wheel(870)
+ line(608,486,551,614,dark,10);line(607,486,550,610,'#bb8867',4);line(542,614,562,614,dark,9)
+ tube('M282 415 A143 143 0 0 1 552 447',9)
+ tube('M739 414 A143 143 0 0 1 997 407',9)
+ for(let [x,a,b] of [[412,288,407],[412,338,351],[870,982,386],[870,927,340]])line(x,472,a,b,'#674237',4)
+ path('M330 314 L412 472 L493 314 M315 314H513',null,'#473537',6)
+ path('M321 310 H510',null,'#ffc966',4)
+ line(529,247,554,328,dark,16);line(529,247,554,328,'#d7c29d',12)
+ path('M476 226 Q518 227 571 242 Q602 249 581 257 Q572 260 547 256 Q506 248 489 258 Q467 257 469 236Z',lin(0,226,0,260,'#ce7636','#853a27','#492631'),dark,3)
+ path('M478 236 Q515 236 574 251',null,'#ffd089',2);bolt(489,246,4)
+ tube('M412 472L548 297L613 481Z',9)
+ tube('M538 276L613 481 M612 476Q759 443 803 315',20)
+ tube('M558 332Q676 421 788 267',12)
+ tube('M773 228L813 339Q818 418 870 472',16)
+ for(let [x,y,a] of [[566,352,-.34],[548,299,-.34],[798,296,-.35],[787,263,-.35]])at(x,y,a,()=>{rect(-12,-3,24,7,'#ffcd63');rect(-12,-3,24,2,ivory)})
+ path('M410 449L602 434 A46 46 0 1 1 608 525L410 491 A21 21 0 0 1 410 449Z',lin(0,442,0,525,'#ff6635','#bb272b','#8a2030'),dark,3)
+ path('M421 462L575 449',null,ivory,3)
+ dot(613,480,34,34,'#ffe5a3','#773530',3);dot(613,480,25,25,'#aa3833')
+ line(613,480,657,530,dark,11);line(613,480,656,527,'#ddae70',6);line(636,531,679,531,dark,11);line(636,528,679,528,brass,4)
+ for(let x of [412,870])bolt(x,472,9);bolt(613,480,10)
+ path('M772 229L757 179 Q753 156 720 175 L679 190',null,dark,14)
+ path('M772 229L757 179 Q753 156 720 175 L679 190',null,'#eddaaa',9)
+ line(675,190,711,177,dark,20);line(675,187,710,175,'#a5492a',13)
+ dot(724,158,17,13,lin(724,146,724,170,ivory,'#e09536','#793e26'),dark,2);bolt(723,146,4);line(706,166,740,166,dark,4)
+ path('M694 187 C632 252 865 263 810 334',null,'#442f30',3)
+ path('M807 316 L902 316 L869 473 M790 272 L855 272',null,'#523836',6)
+ let p=path('M814 214L995 214L976 311Q899 323 831 311Z',lin(814,210,990,300,'#743424','#d37b35','#faaf4b','#b25c2c'),'#623528',5)
+ c.save();c.clip(p)
+ for(let i=0;i<20;i++){let x=814+i*10;line(x,216,x+(900-x)*.27,317,'#894527',4)}
+ for(let i=0;i<13;i++){let y=215+8*i;path('M810 '+y+'q90 14 190 0',null,'#6c352288',3);path('M810 '+(y-3)+'q90 14 190 0',null,'#ffda78',2)}
+ c.restore()
+ for(let x of [852,943]){rect(x,216,13,54,'#733221');bolt(x+6,259,4)}
+ path('M812 213Q904 226 995 213',null,'#5e3027',17)
+ path('M812 211Q904 224 995 211',null,'#efa647',11)
+ for(let i=0;i<25;i++){let x=816+7.3*i;let y=211+6*sin(i*.13);line(x,y+4,x+3,y-4,'#783d23',2)}
+})
+const gate=plate(()=>{
+ function board(x,y,w,h){
+ rect(x-2,y,w+4,h,'#163d3b')
+ rect(x,y,w,h,lin(x,y,x+w,y,'#83c09a','#419783','#21706c','#28594f'))
+ for(let i=0;i<29;i++){let a=x+rand()*w,b=y+rand()*h;line(a,b,a+1,min(y+h,b+rand()*152),i%2?'#ffe69732':'#163e3840',1+rand()*2)}
+ }
+ for(let x=12;x<=500;x+=109){
+ let y=243+.00093*(x-275)**2
+ board(x,y,66,730-y)
+ path('M'+(x-2)+' '+y+'l35 -40 35 40Z','#417c67','#1e574c',3)
+ line(x,y,x+32,y-39,'#b4d37e',5);line(x+4,y+2,x+4,705,'#a3c387',3)
+ }
+ for(let y of [333,545]){
+ rect(0,y,522,50,'#173c3c')
+ rect(0,y,522,43,lin(0,y,0,y+43,'#a8c796','#54987b','#2f7a70','#235456'))
+ for(let i=0;i<120;i++){let x=rand()*506;line(x,y+3+rand()*38,min(x+25,516),y+rand()*39,'#11454221',1)}
+ for(let x=45;x<510;x+=109)bolt(x,y+20,6)
+ }
+ board(494,202,53,518);rect(486,185,69,21,'#22564b');rect(485,183,71,6,'#9aba7b')
+ dot(520,161,23,23,rad(511,148,35,'#fffba7','#d29541','#824025'),'#663528',2)
+ rect(497,424,43,64,'#563724');rect(497,424,40,60,lin(498,424,535,476,'#f1c352','#9e4e2b','#db993d'))
+ dot(518,453,14,14,rad(514,447,23,'#fffabe','#da933a','#693528'),'#7c3520',2)
+ for(let x=0;x<420;x+=12){
+ let y=251+44*sin(x*.021)
+ for(let i=0;i<8;i++)dot(x+rand()*47,y+rand()*62,20,8,['#19483a','#648638','#a1a63d','#2d6234'][i%4],null,1,rand()*5)
+ if(rand()<.64)rose(x+rand()*20,y+24,rand()*19+12)
+ }
+})
+function cat(t){
+ let up=10*sin(t*2.4)*(1-smooth((t-3)/1.25))-12*smooth((t-2.3)*.8)
+ at(903,176+up,-.12+.24*smooth((t-2.5)/1.7),()=>{
+ path('M-52 79 Q-56 34 -34 25 H36 Q56 48 52 78Z','#222136')
+ path('M-42 43Q0 55 43 36L42 50Q-3 70 -42 55Z','#e93020')
+ let p=path('M-59 -6 L-61 -61 Q-59 -68 -24 -36 Q-1 -44 24 -35 L54 -62 Q63 -68 59 -10 C83 61 -81 61 -59 -6Z',lin(0,-60,0,40,'#52415a','#26283b','#20182a'),'#412638',3)
+ for(let m of [-1,1])at(0,0,0,()=>{
+ path('M35 -31L52 -49 L52 -18Z','#dc7865')
+ let blink=1-.95*Math.exp(-((t-.56)**2)/.003)-.97*Math.exp(-((t-4.7)**2)/.018)
+ at(26,-6,0,()=>{
+ dot(0,0,14,16,'#fadc68','#171528',2)
+ dot(-5,-4+9*smooth((t-3.1)/1.37),8,12,'#20152d')
+ dot(-6,-9+9*smooth((t-3.1)/1.37),3,3,'#fffde7')
+ },1,blink)
+ for(let i=0;i<3;i++)line(31,14+i*4,76,7+i*11,'#fff3c3',1.35)
+ path('M0 16Q4 24 11 17',null,'#ffdfae',1.8)
+ },m,1)
+ path('M-6 9Q0 6 6 9L0 17Z','#ff998b')
+ })
+}
+function flutter(t){
+ let u=smooth((t-.16)/4.28)
+ let x=320+581*u+66*sin(5*PI*u)*(1-u)
+ let y=124+52*u+46*sin(5*PI*u)-61*sin(u*PI)
+ let fold=.4+.5*abs(sin(t*14))+.08*u
+ at(x,y,-.37+.34*cos(t*5),()=>{
+ for(let m of [-1,1])at(0,0,0,()=>{
+ path('M0 0 C20 -45 52 -28 22 -1 Q31 27 1 10Z','#fc8d21','#452738',3)
+ path('M0 0Q14 -2 23 -5M0 0L24 -22M0 0L17 13',null,'#774232',2)
+ dot(24,-20,5,4,'#ffef94');dot(18,5,3,3,'#fff3b1')
+ },m*fold,1)
+ dot(0,1,3,14,dark);line(0,-9,6,-19,dark,1.5);line(0,-9,-6,-19,dark,1.5)
+ },.96-.3*u)
+}
+const smooth=t=>(t=max(0,min(t,1)),t*t*(3-2*t))
+const autoGate=n=>Math.round(smooth((n-15)/70)*1000)/10
+const whole=plate(()=>{}),shown=plate(()=>{}),hidden=plate(()=>{})
+const bin=el=>{let a=el.getContext('2d').getImageData(0,0,W,H).data,b=new Uint8Array(W*H);for(let i=0;i<b.length;i++)b[i]=a[i*4+3]>=128;return b}
+const target=bin(bike),fence=bin(gate),onBike=[]
+const makeMask=()=>{let pixels=c.createImageData(W,H),d=new Uint32Array(pixels.data.buffer);d.fill(0xff000000);return {pixels,d}}
+const all=makeMask(),seen=makeMask(),behind=makeMask()
+for(let i=0;i<target.length;i++)if(target[i]){all.d[i]=0xffffffff;onBike.push(i)}
+whole.getContext('2d').putImageData(all.pixels,0,0)
+let cache=-1
+function masks(offset){
+ if(offset===cache)return
+ cache=offset
+ for(let i of onBike){
+ let o=i%W+offset<W&&fence[i+offset]
+ seen.d[i]=o?0xff000000:0xffffffff;behind.d[i]=o?0xffffffff:0xff000000
+ }
+ shown.getContext('2d').putImageData(seen.pixels,0,0)
+ hidden.getContext('2d').putImageData(behind.pixels,0,0)
+}
+function draw(n,open=autoGate(n),mode=0){
+ let t=n/24,offset=Math.round(575*open/100)
+ c.lineCap=c.lineJoin='round'
+ if(mode){masks(offset);c.drawImage([null,shown,whole,hidden][mode],0,0);return screenCanvas}
+ c.drawImage(hills,0,0)
+ for(let i=0;i<7;i++){
+ let x=545+i*52+t*48,y=46+17*(i%3)+sin(t*3+i)*4
+ let wave=10*sin(6*t+i)
+ at(x,y,0,()=>path('M-13 '+wave+' Q-5 -5 0 1 Q5 -5 13 '+wave,null,'#835253',2.2),.57+i*.06)
+ }
+ 
+ seed=87
+ for(let i=0;i<62;i++){
+ let x=(rand()*1290+36*t)%1290,y=(rand()*770+23*t+19*sin(t+i))%770-24
+ let f=rand();if(f>.77)dot(x,y,6.8,3.2,'#ff9c84de','#ffd99c',.9,t*3+i)
+ else dot(x,y,1.6,1.6,'#fff6aa')
+ }
+ cat(t);c.drawImage(bike,0,0)
+ c.drawImage(gate,-offset,0)
+ c.drawImage(border,0,0)
+ flutter(t)
+ return screenCanvas
+}
+const notes=['Follow the butterfly. Can you see both wheels through the roses?','White marks only the bicycle you can see through the gate.','White includes the parts behind the gate. The spaces between spokes stay black.','These are the missing pieces. Open the gate and watch the white area shrink to zero.']
+let frame=0,mode=0,playing=false,raf,start
+const buttons=Array.from(document.querySelectorAll('#modes button'))
+function render(){
+ $('stamp').textContent=(frame/24).toFixed(2)+' s';$('pct').textContent=$('gate').value+'%'
+ $('time').value=frame;draw(frame,+$('gate').value,mode)
+}
+function choose(i){mode=i;buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===i));$('explain').textContent=notes[i];render()}
+function pause(){playing=false;cancelAnimationFrame(raf);$('go').textContent=frame===131?'Replay':'Play'}
+function setTime(n){frame=n;$('gate').value=autoGate(n);render()}
+function tick(t){setTime(max(0,min(131,Math.floor((t-start)*.024))));if(frame===131)pause();else raf=requestAnimationFrame(tick)}
+function run(){if(frame===131)setTime(0);playing=true;start=performance.now()-frame/.024;$('go').textContent='Pause';raf=requestAnimationFrame(tick)}
+buttons.forEach((b,i)=>b.onclick=()=>{pause();choose(i)})
+$('go').onclick=()=>playing?pause():run()
+$('time').oninput=e=>{setTime(+e.target.value);pause()}
+$('gate').oninput=()=>{pause();render()}
+$('reset').onclick=()=>{setTime(0);pause()}
+$('reveal').onclick=()=>{pause();$('gate').value=100;render()}
+$('save').onclick=()=>{pause();let a=document.createElement('a');a.href=screenCanvas.toDataURL();a.download=['scene','visible','whole','hidden'][mode]+'-'+frame+'-'+$('gate').value+'.png';a.click()}
+function drag(e){pause();let r=screenCanvas.getBoundingClientRect();$('gate').value=100*(1-(e.clientX-r.left)/r.width);render()}
+screenCanvas.onpointerdown=e=>{screenCanvas.setPointerCapture(e.pointerId);drag(e)}
+screenCanvas.onpointermove=e=>{if(screenCanvas.hasPointerCapture(e.pointerId))drag(e)}
+choose(0)
+</script></html>
